@@ -162,14 +162,14 @@ def claude_title(path, tail):
     return title
 
 
-def parse_claude(path):
+def parse_claude(path, sidechain=False):
     info = {"state": None, "detail": "", "last_text": "", "cwd": "", "branch": "", "model": "", "app": ""}
     for nbytes in (800_000, 8_000_000):
         lines, whole = tail_lines(path, nbytes)
         resolved = set()
         for raw in reversed(lines):
             o = loads(raw)
-            if not o or o.get("isSidechain"):
+            if not o or (o.get("isSidechain") and not sidechain):
                 continue
             if not info["cwd"] and o.get("cwd"):
                 info["cwd"] = o.get("cwd") or ""
@@ -228,17 +228,30 @@ def parse_claude(path):
                 break
         if (info["state"] and info["cwd"]) or whole:
             break
-    info["title"] = claude_title(path, lines)
+    info["title"] = "" if sidechain else claude_title(path, lines)
     return info
 
 
 def scan_claude(cutoff):
     out = []
     root = os.path.join(HOME, ".claude", "projects")
-    for path, mtime, size in recent_files(root, ".jsonl", cutoff, 1):
-        s = cached(path, mtime, size, parse_claude)
-        s.update(tool="claude", id=os.path.basename(path)[:-6], updated=mtime)
-        out.append(s)
+    for path, mtime, size in recent_files(root, ".jsonl", cutoff, 3):
+        parent = os.path.dirname(path)
+        if os.path.basename(parent) == "subagents":
+            # <project>/<session id>/subagents/agent-<id>.jsonl, with agent-<id>.meta.json beside it
+            meta = read_json(path[:-6] + ".meta.json") or {}
+            if meta.get("finished"):
+                continue
+            s = cached(path, mtime, size, lambda p: parse_claude(p, sidechain=True))
+            kind = meta.get("agentType") or "subagent"
+            s.update(tool="claude", id=os.path.basename(path)[:-6], updated=mtime, subagent=True,
+                     parent=os.path.basename(os.path.dirname(parent)),
+                     title=one_line("%s：%s" % (kind, meta.get("description") or "")).rstrip("："))
+            out.append(s)
+        elif os.path.dirname(parent) == root:
+            s = cached(path, mtime, size, parse_claude)
+            s.update(tool="claude", id=os.path.basename(path)[:-6], updated=mtime)
+            out.append(s)
     return out
 
 
@@ -343,7 +356,7 @@ def parse_codex(path):
             elif t == "response_item":
                 if pt == "message" and p.get("role") == "assistant" and not info["last_text"]:
                     info["last_text"] = clip(text_of(p.get("content")))
-                if info["state"] is None:
+                if info["state"] is None and (pt in ("message", "reasoning") or "_call" in pt):
                     info["state"] = "working"
                     if pt.endswith("_call"):
                         info["detail"] = one_line("%s: %s" % (p.get("name") or pt,
@@ -361,6 +374,7 @@ def parse_codex(path):
     if meta.get("type") == "session_meta" and (mp.get("parent_thread_id") or isinstance(mp.get("source"), dict)
                                                or mp.get("thread_source") in ("subagent", "guardian_review")):
         info["subagent"] = True
+        info["parent"] = mp.get("parent_thread_id") or ""
     info["title"] = codex_title(path)
     return info
 
@@ -372,8 +386,6 @@ def scan_codex(cutoff):
         s = cached(path, mtime, size, parse_codex)
         name = os.path.basename(path)[:-6]
         s.update(tool="codex", id=name[-36:], updated=mtime)
-        if s.get("subagent"):
-            continue
         s["title"] = one_line(codex_thread_names().get(name[-36:]) or s.get("title") or "")
         out.append(s)
     return out
@@ -520,8 +532,6 @@ def scan_gemini(cutoff):
         root = os.path.join(base, sub, "brain")
         for path, mtime, size in recent_files(root, "transcript.jsonl", cutoff, 3):
             s = cached(path, mtime, size, parse_antigravity)
-            if s.get("subagent"):
-                continue
             sid = path[len(root):].strip("\\/").split(os.sep)[0]
             s.update(tool="gemini", id=sid, updated=mtime)
             out.append(s)
@@ -664,6 +674,10 @@ def build_report(cfg):
             s["state"] = "stalled"
         if not s.get("state"):
             s["state"] = "unknown"
+    sessions = [s for s in sessions if not s.get("subagent") or s["state"] in ("working", "waiting")]
+    for s in sessions:
+        if s.get("subagent") and not s.get("title"):
+            s["title"] = "子代理"
     order = {"waiting": 0, "working": 1, "stalled": 2}
     sessions.sort(key=lambda s: (order.get(s["state"], 3), -s["updated"]))
     return {

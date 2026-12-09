@@ -180,9 +180,15 @@ GPT 的額度數字是該機器最後一次 Codex 活動時記下的，不是即
 
 桌面版和命令列版寫的是同一批紀錄，所以兩種都抓得到。
 
+**子代理（SubAgent）**只在執行期間列出，列上會有「子代理」標記；它一結束就自動從清單消失，不會跳完成提示，也不會留下「完成未確認」。
+
+- Claude：`<專案>/<工作階段>/subagents/agent-*.jsonl`，名稱取自旁邊 `.meta.json` 的代理類型與說明，以其中的 `finished` 判斷是否結束。
+- Codex：紀錄開頭標明由另一個工作階段產生的對話（subagent、guardian review）。
+- Antigravity：沒有任何使用者輸入的對話。紀錄裡沒有明確標記，這是推定。
+
 **不會列出的東西**：
 
-- 子代理。Claude 的 sidechain 與 subagent 紀錄、Codex 由另一個工作階段產生的對話（subagent、guardian review）、Antigravity 中沒有任何使用者輸入的對話。
+- 已結束的子代理。
 - 超過 `hours`（預設 24 小時）沒有動靜的工作階段。
 - ChatGPT 桌面版裡的一般對話，它們不寫本機紀錄。
 

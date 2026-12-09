@@ -52,6 +52,7 @@ h1{font-size:17px;margin:0 8px 0 0}
 .rename{border:0;background:none;color:var(--dim);font-size:14px;cursor:pointer;padding:0 2px;margin-left:-4px;opacity:0}
 .card:hover .rename{opacity:1} .rename:hover{color:var(--text)}
 @media (hover:none){.rename{opacity:1}}
+.tool.subagent{color:var(--dim);font-weight:500}
 .dot.cloud{background:var(--working);opacity:.55}
 .hide{flex:none;border:1px solid var(--line);background:none;color:var(--dim);font:inherit;font-size:11px;padding:0 7px;border-radius:999px;cursor:pointer;opacity:0}
 .sess:hover .hide,.sess.hid .hide{opacity:1}
@@ -298,6 +299,7 @@ function render(data){
       const row=h('div','row');
       row.append(h('span','dot '+s.state),h('span','tool '+s.tool,TOOL_LABEL[s.tool]||s.tool),
         h('span','title',s.title||'（無標題）'),h('span','when',ago((m.time-s.updated)+m.age)));
+      if(s.subagent)row.insertBefore(h('span','tool subagent','子代理'),row.children[2]);
       if(s.unread)row.append(h('span','new','新完成'));
       const tb=h('button','hide','改名');
       tb.title='自訂這個任務的名稱';
