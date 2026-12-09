@@ -23,8 +23,8 @@ h1{font-size:17px;margin:0 8px 0 0}
 .stat.on{border-color:var(--text)}
 .stat b{font-size:15px}
 .dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--idle)}
-.working .dot,.dot.working{background:var(--working)} .waiting .dot,.dot.waiting{background:var(--waiting)}
-.done .dot,.dot.done{background:var(--done)} .offline .dot,.dot.offline{background:var(--off)}
+.stat.working .dot,.dot.working{background:var(--working)} .stat.waiting .dot,.dot.waiting{background:var(--waiting)}
+.dot.done{background:var(--done)} .stat.offline .dot,.dot.offline{background:var(--off)}
 .dot.stalled,.dot.error,.dot.interrupted{background:var(--bad)} .dot.unknown{background:var(--off)}
 #bell{border:1px solid var(--line);background:var(--chip);color:var(--text);font:inherit;padding:4px 12px;border-radius:999px;cursor:pointer}
 #bell.on{border-color:var(--text)}
