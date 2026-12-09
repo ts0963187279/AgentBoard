@@ -15,6 +15,7 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
@@ -449,6 +450,102 @@ def strip_request(text):
     return (m.group(1) if m else text or "").strip()
 
 
+def pb_fields(data):
+    """Top-level fields of a protobuf message, without a schema: [(number, value)].
+    value is an int for varints and bytes for length-delimited fields; None if not a message."""
+    out, i, n = [], 0, len(data)
+    try:
+        while i < n:
+            key = shift = 0
+            while True:
+                c = data[i]; i += 1
+                key |= (c & 0x7F) << shift; shift += 7
+                if not c & 0x80:
+                    break
+            field, wire = key >> 3, key & 7
+            if wire == 0:
+                val = shift = 0
+                while True:
+                    c = data[i]; i += 1
+                    val |= (c & 0x7F) << shift; shift += 7
+                    if not c & 0x80:
+                        break
+                out.append((field, val))
+            elif wire == 2:
+                size = shift = 0
+                while True:
+                    c = data[i]; i += 1
+                    size |= (c & 0x7F) << shift; shift += 7
+                    if not c & 0x80:
+                        break
+                if i + size > n:
+                    return None
+                out.append((field, data[i:i + size])); i += size
+            elif wire == 1:
+                i += 8
+            elif wire == 5:
+                i += 4
+            else:
+                return None
+    except IndexError:
+        return None
+    return out
+
+
+def pb_get(data, *path):
+    """First value at a path of field numbers, e.g. pb_get(blob, 1, 9, 10)."""
+    for number in path:
+        if not isinstance(data, (bytes, bytearray)):
+            return None
+        data = next((v for f, v in (pb_fields(data) or []) if f == number), None)
+    return data
+
+
+def sqlite_ro(path):
+    return sqlite3.connect("file:%s?mode=ro" % path.replace(os.sep, "/").replace("?", "%3f"), uri=True, timeout=1)
+
+
+def antigravity_extras(home, sid):
+    """Title / parent from conversation_summaries.db and context use from the conversation's own db.
+    The per-generation record is an unlabelled protobuf; field numbers were read off real data:
+    1.9.10.1 = tokens in context, 1.9.10.4 = context window, 1.19 = model name."""
+    extra = {}
+    try:
+        con = sqlite_ro(os.path.join(home, "conversation_summaries.db"))
+        try:
+            row = con.execute("select title, parent_conversation_id, nesting_depth from conversation_summaries "
+                              "where conversation_id=?", (sid,)).fetchone()
+        finally:
+            con.close()
+        if row:
+            extra["known"] = True
+            if row[0]:
+                extra["title"] = one_line(strip_request(row[0]))
+            if row[1] or (row[2] or 0) > 0:
+                extra["subagent"] = True
+                extra["parent"] = row[1] or ""
+    except (sqlite3.Error, OSError):
+        pass
+    try:
+        con = sqlite_ro(os.path.join(home, "conversations", sid + ".db"))
+        try:
+            rows = con.execute("select data from gen_metadata where size < 200000 order by idx desc limit 4").fetchall()
+        finally:
+            con.close()
+        for (blob,) in rows:
+            ctx = pb_get(blob, 1, 9, 10)
+            used, window = pb_get(ctx, 1), pb_get(ctx, 4)
+            if isinstance(used, int) and isinstance(window, int) and 0 < used <= window * 2 and window >= 1000:
+                extra["ctx_used"], extra["ctx_window"] = used, window
+                model = pb_get(blob, 1, 19)
+                if isinstance(model, (bytes, bytearray)):
+                    extra["model"] = model.decode("utf-8", "replace")[:60]
+                break
+    except (sqlite3.Error, OSError):
+        pass
+    return extra
+
+
 def parse_antigravity(path):
     info = {"state": None, "detail": "", "last_text": "", "cwd": "", "branch": "", "model": "", "app": "Antigravity"}
     lines, _ = tail_lines(path, 1_500_000)
@@ -488,6 +585,14 @@ def parse_antigravity(path):
             # a conversation nobody typed into was started by another agent
             info["subagent"] = True
     info["title"] = title
+    # <home>/brain/<id>/.system_generated/logs/transcript.jsonl
+    brain = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(path))))
+    extra = antigravity_extras(os.path.dirname(brain), os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(path)))))
+    if extra.pop("known", False):
+        info.pop("subagent", None)      # the app's own record decides, not the guess above
+    for k, v in extra.items():
+        if v or k != "title":
+            info[k] = v
     return info
 
 

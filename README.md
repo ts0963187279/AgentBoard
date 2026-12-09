@@ -164,7 +164,7 @@ irm http://<中控的 Tailscale IP>:8787/install.ps1 | iex
 
 - **GPT**：機器卡片顯示帳號額度剩餘百分比、週期、重置時間、點數餘額；剩 30% 以下變橘色，10% 以下變紅色。每個工作階段顯示 context 剩餘百分比。
 - **Claude**：每個工作階段顯示 context 已用量。
-- **Gemini**：沒有。
+- **Gemini（Antigravity）**：每個工作階段顯示 context 剩餘百分比；沒有帳號額度。Gemini CLI 都沒有。
 
 GPT 的額度數字是該機器最後一次 Codex 活動時記下的，不是即時查詢；超過一小時會標出是多久前的數字。
 
@@ -176,11 +176,11 @@ GPT 的額度數字是該機器最後一次 Codex 活動時記下的，不是即
 |---|---|---|---|---|
 | 紀錄位置 | `~/.claude/projects/*/*.jsonl` | `~/.codex/sessions/**/rollout-*.jsonl` | `~/.gemini/antigravity*/brain/*/.system_generated/logs/transcript.jsonl` | `~/.gemini/tmp/*/chats/` |
 | 狀態 | 有 | 有 | 有 | 有（未實測） |
-| 標題 | 自訂或自動標題，否則第一則提問 | Codex 介面上的對話名稱，否則第一則提問 | 第一則提問 | 第一則提問 |
+| 標題 | 自訂或自動標題，否則第一則提問 | Codex 介面上的對話名稱，否則第一則提問 | Antigravity 介面上的對話名稱，否則第一則提問 | 第一則提問 |
 | 正在跑的工具／命令 | 有 | 有 | 有 | 無 |
 | 最後回覆 | 有 | 有 | 有 | 有 |
 | 資料夾與分支 | 有 | 只有資料夾 | 無 | 無 |
-| context 用量 | 已用量 | 已用與上限 | 無 | 無 |
+| context 用量 | 已用量 | 已用與上限 | 已用與上限 | 無 |
 | 帳號額度 | 無 | 有 | 無 | 無 |
 | 登入帳號 | `~/.claude.json` | `~/.codex/auth.json` | `~/.gemini/google_accounts.json` | 同左 |
 
@@ -190,7 +190,7 @@ GPT 的額度數字是該機器最後一次 Codex 活動時記下的，不是即
 
 - Claude：`<專案>/<工作階段>/subagents/agent-*.jsonl`，名稱取自旁邊 `.meta.json` 的代理類型與說明，以其中的 `finished` 判斷是否結束。
 - Codex：紀錄開頭標明由另一個工作階段產生的對話（subagent、guardian review）。
-- Antigravity：沒有任何使用者輸入的對話。紀錄裡沒有明確標記，這是推定。
+- Antigravity：`conversation_summaries.db` 裡有上層對話（`parent_conversation_id`）的對話。查不到這筆紀錄時，才退回用「沒有任何使用者輸入」推定。
 
 **不會列出的東西**：
 
@@ -334,7 +334,7 @@ Get-ScheduledTask AgentBoardReporter | Get-ScheduledTaskInfo
 ## 已知限制
 
 - Claude 的訂閱額度（5 小時／每週用量）本機讀不到。Claude Code 的 `statusLine` 會提供這些數字，但實測 Claude 桌面版的工作階段不會觸發它，只有終端機版會。
-- Antigravity 的紀錄沒有 token 用量，也沒有明確的子代理標記；子代理是用「沒有使用者輸入」來判斷的。
+- Antigravity 的 context 用量存在 `conversations/<id>.db` 的 `gen_metadata` 裡，是沒有欄位名稱的 protobuf；欄位位置（`1.9.10.1` 已用、`1.9.10.4` 上限、`1.19` 模型）是對照實際資料推出來的，Antigravity 改版後可能失效。帳號額度本機沒有。
 - Gemini CLI 的解析沒有用實際資料驗證過。
 - Codex 雲端代理只有快取的狀態。
 - 只支援 Windows。`reporter.py` 的紀錄解析本身不依賴平台，但 CPU／記憶體、程式清單和安裝腳本是 Windows 專用。
