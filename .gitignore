@@ -1,0 +1,11 @@
+# runtime data written by the hub and reporter (contains account names and session text)
+state.json
+hidden.json
+unread.json
+events.json
+titles.json
+aliases.json
+reporter.json
+reporter.log*
+*.tmp
+__pycache__/
