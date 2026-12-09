@@ -7,6 +7,12 @@
 - 純 Python 標準函式庫，沒有第三方套件，沒有資料庫。
 - 為 Windows 加 Tailscale 的環境寫的（安裝腳本是 PowerShell，機器狀態用 Win32 API）。
 
+![儀表板畫面](docs/dashboard.png)
+
+*示意畫面，機器、帳號與任務內容都是虛構的假資料。*
+
+圖中四台機器各是一種狀態：`Studio-Main` 有任務在等你回覆，另有兩個剛完成還沒點開（綠底），以及一個執行中的子代理；`Build-Server` 正在執行，其中一個任務久無動靜，GPT 額度偏低所以變色；`Laptop` 空閒；`Render-Box` 離線。
+
 ## 目錄
 
 - [運作方式](#運作方式)
