@@ -630,15 +630,48 @@ def parse_gemini_cli(path):
     return info
 
 
+def antigravity_run_status(home):
+    """{conversation id: (status, killed)} as the app itself records it. This is what its own
+    list shows as running or not, and it changes without the transcript being written."""
+    try:
+        con = sqlite_ro(os.path.join(home, "conversation_summaries.db"))
+        try:
+            return {r[0]: (r[1] or "", bool(r[2])) for r in
+                    con.execute("select conversation_id, status, killed from conversation_summaries")}
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError):
+        return {}
+
+
 def scan_gemini(cutoff):
     out = []
     base = os.path.join(HOME, ".gemini")
     for sub in ("antigravity", "antigravity-cli"):
         root = os.path.join(base, sub, "brain")
+        status = None
         for path, mtime, size in recent_files(root, "transcript.jsonl", cutoff, 3):
-            s = cached(path, mtime, size, parse_antigravity)
+            s = dict(cached(path, mtime, size, parse_antigravity))
             sid = path[len(root):].strip("\\/").split(os.sep)[0]
             s.update(tool="gemini", id=sid, updated=mtime)
+            if status is None:
+                # a CLI conversation can be listed in the desktop app's database, so read both
+                status = {}
+                for other in ("antigravity", "antigravity-cli"):
+                    for k, v in antigravity_run_status(os.path.join(base, other)).items():
+                        if v[0] or k not in status:
+                            status[k] = v
+            run, killed = status.get(sid, ("", False))
+            run = run.replace("CASCADE_RUN_STATUS_", "")
+            if run == "IDLE":
+                # the transcript's last line can still say RUNNING after the run has ended
+                if killed:
+                    s["state"] = "interrupted"
+                elif s.get("state") in ("working", None):
+                    s["state"], s["detail"] = "done", ""
+            elif run and run != "UNSPECIFIED":
+                if s.get("state") != "working":
+                    s["state"], s["detail"] = "working", ""
             out.append(s)
     root = os.path.join(base, "tmp")
     for suffix in (".json", ".jsonl"):

@@ -335,6 +335,7 @@ Get-ScheduledTask AgentBoardReporter | Get-ScheduledTaskInfo
 
 - Claude 的訂閱額度（5 小時／每週用量）本機讀不到。Claude Code 的 `statusLine` 會提供這些數字，但實測 Claude 桌面版的工作階段不會觸發它，只有終端機版會。
 - Antigravity 的 context 用量存在 `conversations/<id>.db` 的 `gen_metadata` 裡，是沒有欄位名稱的 protobuf；欄位位置（`1.9.10.1` 已用、`1.9.10.4` 上限、`1.19` 模型）是對照實際資料推出來的，Antigravity 改版後可能失效。帳號額度本機沒有。
+- Antigravity 的執行狀態以 App 自己記在 `conversation_summaries.db` 的 `status`（`CASCADE_RUN_STATUS_IDLE` 以外視為執行中）與 `killed` 為準，和 App 清單上的 running 分類同一個來源；查不到這筆紀錄時才退回看對話紀錄最後一行。
 - Gemini CLI 的解析沒有用實際資料驗證過。
 - Codex 雲端代理只有快取的狀態。
 - 只支援 Windows。`reporter.py` 的紀錄解析本身不依賴平台，但 CPU／記憶體、程式清單和安裝腳本是 Windows 專用。
