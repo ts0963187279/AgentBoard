@@ -117,6 +117,8 @@ const MACHINE_LABEL={working:'執行中',waiting:'等你回覆',idle:'空閒',of
 const TOOL_LABEL={claude:'Claude',codex:'GPT',gemini:'Gemini'};
 const RECENT=5;
 let filter=null, open=new Set(), expanded=new Set(), last=null, showHidden=false;
+// rows keep the place they first got on this page; later arrivals go on top
+const seq=new Map(), seqHosts=new Set(); let seqHi=0, seqLo=0;
 function markSeen(m,s){
   s.unread=false;
   fetch('/api/seen',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -251,6 +253,7 @@ function render(data){
   document.getElementById('hidden-chip').classList.toggle('on',showHidden);
   const main=document.getElementById('main');
   const y=window.scrollY;
+  const live=new Set();
   main.textContent='';
   document.getElementById('none').hidden=ms.length>0;
   for(const m of ms){
@@ -285,16 +288,22 @@ function render(data){
     const ss=(m.sessions||[]).filter(s=>showHidden||!s.hidden);
     const active=ss.filter(s=>s.unread).concat(ss.filter(s=>!s.unread&&['working','waiting','stalled'].includes(s.state)));
     const rest=ss.filter(s=>!active.includes(s));
+    const keyOf=s=>m.host+'|'+s.tool+'|'+s.id;
+    for(const s of m.sessions||[])live.add(keyOf(s));
+    const ranked=active.concat(rest);
+    if(!seqHosts.has(m.host)){seqHosts.add(m.host);for(const s of ranked)if(!seq.has(keyOf(s)))seq.set(keyOf(s),++seqHi)}
+    else for(let i=ranked.length-1;i>=0;i--)if(!seq.has(keyOf(ranked[i])))seq.set(keyOf(ranked[i]),--seqLo);
     const showAll=expanded.has(m.host);
     // always keep the newest session of each tool visible, then fill up with the most recent
     const keep=new Set();
     for(const t of Object.keys(TOOL_LABEL)){const s=rest.find(x=>x.tool===t);if(s&&!active.some(a=>a.tool===t))keep.add(s)}
     for(const s of rest)if(s.state==='cloud')keep.add(s);
+    for(const s of rest)if(open.has(keyOf(s)))keep.add(s);   // never fold away a row the user has open
     for(const s of rest){if(active.length+keep.size>=RECENT)break;keep.add(s)}
-    const shown=active.concat(showAll?rest:rest.filter(s=>keep.has(s)));
+    const shown=active.concat(showAll?rest:rest.filter(s=>keep.has(s))).sort((a,b)=>seq.get(keyOf(a))-seq.get(keyOf(b)));
     if(!ss.length)card.append(h('div','empty',(m.sessions||[]).length?'工作階段都已隱藏':'最近沒有工作階段'));
     for(const s of shown){
-      const key=m.host+'|'+s.tool+'|'+s.id;
+      const key=keyOf(s);
       const el=h('div','sess'+(open.has(key)?' open':'')+(s.hidden?' hid':'')+(s.unread?' unread':''));
       const row=h('div','row');
       row.append(h('span','dot '+s.state),h('span','tool '+s.tool,TOOL_LABEL[s.tool]||s.tool),
@@ -343,6 +352,8 @@ function render(data){
     }
     main.append(card);
   }
+  for(const k of [...open])if(!live.has(k))open.delete(k);
+  for(const k of [...seq.keys()])if(!live.has(k))seq.delete(k);
   window.scrollTo(0,y);
   handleEvents(data.events);
   document.title=(unread?'('+unread+') ':'')+(ms.filter(m=>m.st==='waiting').length?'⏳ ':'')+'AgentBoard 中控';
