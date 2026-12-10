@@ -92,6 +92,19 @@ main{padding:16px 20px;display:grid;gap:16px;grid-template-columns:repeat(auto-f
 .empty{padding:14px;color:var(--dim);border-top:1px solid var(--line)}
 .more{padding:8px 14px;border-top:1px solid var(--line);color:var(--dim);font-size:12px;cursor:pointer}
 #none{padding:40px 20px;color:var(--dim)}
+#pin{flex-basis:100%;border:1px solid var(--done);border-radius:10px;background:var(--card);overflow:hidden}
+#pin h2{font-size:13px;margin:0;padding:6px 12px;display:flex;gap:10px;align-items:center;background:color-mix(in srgb,var(--done) 16%,transparent)}
+#pin h2 button{margin-left:auto;border:1px solid var(--line);background:none;color:var(--dim);font:inherit;font-size:12px;padding:0 9px;border-radius:999px;cursor:pointer}
+#pin h2 button:hover{color:var(--text);border-color:var(--text)}
+#pin-list{max-height:min(30vh,190px);overflow:auto}
+.pinrow{display:flex;gap:8px;align-items:center;padding:6px 12px;border-top:1px solid var(--line);cursor:pointer}
+.pinrow:hover{background:var(--chip)}
+.pinrow .host{flex:none;font-size:12px;font-weight:600;max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pinrow .title{flex:0 1 auto;max-width:45%}
+.pinrow .x{flex:1;color:var(--dim);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:700px){.pinrow .x{display:none}.pinrow .title{flex:1;max-width:none}}
+.sess.flash{animation:flash 1.6s}
+@keyframes flash{0%,60%{box-shadow:inset 0 0 0 2px var(--done)}}
 code{background:var(--chip);padding:2px 6px;border-radius:4px;user-select:all}
 </style>
 </head>
@@ -106,6 +119,7 @@ code{background:var(--chip);padding:2px 6px;border-radius:4px;user-select:all}
   <div class="stat" id="hidden-chip" hidden>已隱藏 <b id="n-hidden">0</b></div>
   <button id="bell" title="最近完成的任務與提示設定">🔔 提示 <b id="n-new"></b></button>
   <span id="upd"></span>
+  <section id="pin" hidden><h2>新完成，還沒確認 <b id="n-pin"></b><button id="pin-all" title="不逐一查看，直接全部清掉">全部標為已確認</button></h2><div id="pin-list"></div></section>
 </header>
 <main id="main"></main>
 <div id="log" hidden><h2>最近完成的任務 <label><input type="checkbox" id="snd"> 提示音</label><label><input type="checkbox" id="desk"> 桌面通知</label></h2><div id="evs"></div></div>
@@ -119,8 +133,10 @@ const RECENT=5;
 let filter=null, open=new Set(), expanded=new Set(), last=null, showHidden=false;
 // rows keep the place they first got on this page; later arrivals go on top
 const seq=new Map(), seqHosts=new Set(); let seqHi=0, seqLo=0;
+let jumpTo=null;   // row to bring into view after the next render
+document.getElementById('pin-all').addEventListener('click',()=>markSeen({host:'*'},null));
 function markSeen(m,s){
-  s.unread=false;
+  if(s)s.unread=false;
   fetch('/api/seen',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(s?{host:m.host,tool:s.tool,id:s.id}:{host:'*',all:true})}).then(()=>tick(true),()=>{});
 }
@@ -254,6 +270,28 @@ function render(data){
   const main=document.getElementById('main');
   const y=window.scrollY;
   const live=new Set();
+  // newly finished rows of every machine, gathered where they cannot scroll out of sight
+  const pins=[];
+  for(const m of ms)for(const s of m.sessions||[])if(isUnread(s))pins.push([m,s]);
+  pins.sort((a,b)=>(a[0].time-a[1].updated+a[0].age)-(b[0].time-b[1].updated+b[0].age));
+  document.getElementById('pin').hidden=!pins.length;
+  document.getElementById('n-pin').textContent=pins.length||'';
+  const pl=document.getElementById('pin-list'), py=pl.scrollTop;
+  pl.textContent='';
+  for(const [m,s] of pins){
+    const r=h('div','pinrow');
+    r.title='跳到這個任務並展開，同時標為已確認';
+    r.append(h('span','dot '+s.state),h('span','host',m.name||m.host),h('span','tool '+s.tool,TOOL_LABEL[s.tool]||s.tool),
+      h('span','title',s.title||'（無標題）'),h('span','x',(s.last_text||'').replace(/\s+/g,' ').slice(0,160)),
+      h('span','when',ago((m.time-s.updated)+m.age)));
+    r.addEventListener('click',()=>{
+      const key=m.host+'|'+s.tool+'|'+s.id;
+      open.add(key);jumpTo=key;filter=null;
+      markSeen(m,s);render(last);
+    });
+    pl.append(r);
+  }
+  pl.scrollTop=py;
   main.textContent='';
   document.getElementById('none').hidden=ms.length>0;
   for(const m of ms){
@@ -307,6 +345,7 @@ function render(data){
     for(const s of shown){
       const key=keyOf(s);
       const el=h('div','sess'+(open.has(key)?' open':'')+(s.hidden?' hid':'')+(s.unread?' unread':''));
+      el.dataset.key=key;
       const row=h('div','row');
       row.append(h('span','dot '+s.state),h('span','tool '+s.tool,TOOL_LABEL[s.tool]||s.tool),
         h('span','title',s.title||'（無標題）'),h('span','when',ago((m.time-s.updated)+m.age)));
@@ -357,6 +396,11 @@ function render(data){
   for(const k of [...open])if(!live.has(k))open.delete(k);
   for(const k of [...seq.keys()])if(!live.has(k))seq.delete(k);
   window.scrollTo(0,y);
+  if(jumpTo){
+    const el=[...main.querySelectorAll('.sess')].find(e=>e.dataset.key===jumpTo);
+    jumpTo=null;
+    if(el){el.scrollIntoView({block:'center'});el.classList.add('flash')}
+  }
   handleEvents(data.events);
   document.title=(unread?'('+unread+') ':'')+(ms.filter(m=>m.st==='waiting').length?'⏳ ':'')+'AgentBoard 中控';
 }
