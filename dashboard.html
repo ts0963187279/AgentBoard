@@ -286,7 +286,7 @@ function render(data){
       h('span','when',ago((m.time-s.updated)+m.age)));
     r.addEventListener('click',()=>{
       const key=m.host+'|'+s.tool+'|'+s.id;
-      open.add(key);jumpTo=key;filter=null;
+      open.clear();open.add(key);jumpTo=key;filter=null;
       markSeen(m,s);render(last);
     });
     pl.append(r);
@@ -381,7 +381,10 @@ function render(data){
       body.addEventListener('click',e=>e.stopPropagation());
       el.append(body);
       el.addEventListener('click',()=>{
-        open.has(key)?open.delete(key):open.add(key);el.classList.toggle('open');
+        // one row open at a time: opening this one folds whichever was open
+        const was=open.has(key);open.clear();
+        for(const o of main.querySelectorAll('.sess.open'))o.classList.remove('open');
+        if(!was){open.add(key);el.classList.add('open')}
         if(s.unread){el.classList.remove('unread');const n=el.querySelector('.new');if(n)n.remove();markSeen(m,s)}
       });
       card.append(el);
