@@ -282,6 +282,8 @@ function render(data){
     const procs=Object.entries(m.procs||{}).filter(([n])=>!/^(claude|codex|antigravity|gemini)\.exe$/i.test(n));
     if(m.online&&procs.length)meta.append(h('span','','執行中程式：'+procs.map(([n,c])=>n.replace(/\.exe$/i,'')+(c>1?'×'+c:'')).join('、')));
     for(const [k,v] of Object.entries(m.accounts||{}))meta.append(h('span','',TOOL_LABEL[k]+'：'+v));
+    if(m.online&&data.reporter&&m.reporter!==data.reporter)meta.append(h('span','',m.reporter?'回報端更新中':'回報端是舊版（需重跑一次安裝指令）'));
+    if(m.online&&data.reporter&&m.reporter!==data.reporter)meta.append(h('span','',m.reporter?'回報端更新中':'回報端是舊版（需重跑一次安裝指令）'));
     card.append(meta);
     const q=quotaBits(m);
     if(q.length){const qm=h('div','meta');qm.append(...q);card.append(qm)}

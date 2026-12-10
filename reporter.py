@@ -11,6 +11,7 @@ import base64
 import calendar
 import ctypes
 import getpass
+import hashlib
 import json
 import os
 import re
@@ -835,7 +836,40 @@ def build_report(cfg):
         "procs": watched_processes(),
         "sessions": sessions[:MAX_SESSIONS],
         "version": 1,
+        "reporter": SELF_SHA,
     }
+
+
+def own_sha():
+    try:
+        with open(os.path.abspath(__file__), encoding="utf-8") as f:
+            return hashlib.sha256(f.read().encode("utf-8")).hexdigest()
+    except OSError:
+        return ""
+
+
+SELF_SHA = own_sha()
+
+
+def self_update(cfg, want):
+    """Replace this file with the hub's copy. True when the new file is in place."""
+    req = urllib.request.Request(cfg["hub"].rstrip("/") + "/reporter.py")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(req, timeout=20) as r:
+        data = r.read(4_000_000)
+    text = data.decode("utf-8")
+    if hashlib.sha256(text.encode("utf-8")).hexdigest() != want:
+        raise ValueError("download does not match the hash the hub announced")
+    compile(text, "reporter.py", "exec")
+    path = os.path.abspath(__file__)
+    with open(path + ".new", "w", encoding="utf-8", newline=chr(10)) as f:
+        f.write(text)
+    try:
+        os.replace(path, path + ".old")      # kept as the way back
+    except OSError:
+        pass
+    os.replace(path + ".new", path)
+    return True
 
 
 def post(cfg, report):
@@ -844,7 +878,10 @@ def post(cfg, report):
                                  headers={"Content-Type": "application/json", "X-Token": cfg.get("token") or ""})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(req, timeout=10) as r:
-        r.read()
+        try:
+            return json.loads(r.read().decode("utf-8"))
+        except ValueError:
+            return {}
 
 
 def log(msg):
@@ -875,9 +912,22 @@ def main():
         sys.exit("no hub configured (reporter.json or --hub)")
     interval = max(5, int(cfg.get("interval", 15)))
     failing = False
+    update_failed = ""
     while True:
         try:
-            post(cfg, build_report(cfg))
+            answer = post(cfg, build_report(cfg)) or {}
+            want = answer.get("reporter") or ""
+            if want and SELF_SHA and want != SELF_SHA and want != update_failed and cfg.get("auto_update", True):
+                try:
+                    self_update(cfg, want)
+                except Exception as e:
+                    update_failed = want         # do not retry the same version every 15 s
+                    log("self-update to %s failed: %r" % (want[:12], e))
+                else:
+                    log("updated %s -> %s, restarting" % (SELF_SHA[:12], want[:12]))
+                    import runpy
+                    runpy.run_path(os.path.abspath(__file__), run_name="__main__")   # same process, new code
+                    return
             if failing:
                 log("hub reachable again")
             failing = False

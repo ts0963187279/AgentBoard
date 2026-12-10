@@ -5,6 +5,7 @@ Standard library only.  Run:  python hub.py [--port 8787] [--bind IP ...] [--tok
 By default it listens on this machine's Tailscale address and on 127.0.0.1.
 """
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -185,7 +186,7 @@ def snapshot():
             out.append(r)
         recent = [dict(e, name=aliases.get(e.get("host")) or e.get("host"),
                        title=titles.get(session_key(e.get("host"), e)) or e.get("title") or "") for e in events[-30:]]
-    return {"now": now, "machines": out, "events": recent}
+    return {"now": now, "machines": out, "events": recent, "reporter": reporter_sha()}
 
 
 def tailscale_ip():
@@ -196,6 +197,29 @@ def tailscale_ip():
         return ip or None
     except Exception:
         return None
+
+
+_reporter_sha = {"mtime": None, "sha": ""}
+
+
+def reporter_sha():
+    """Hash of the reporter this hub serves, or "" while the file does not compile, so a
+    half-saved edit is never handed out to the other machines."""
+    path = os.path.join(HERE, "reporter.py")
+    try:
+        mtime = os.path.getmtime(path)
+        if mtime != _reporter_sha["mtime"]:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            try:
+                compile(text, "reporter.py", "exec")
+                sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            except (SyntaxError, ValueError):
+                sha = ""
+            _reporter_sha.update(mtime=mtime, sha=sha)
+    except OSError:
+        return ""
+    return _reporter_sha["sha"]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -309,7 +333,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(404, {"error": "no such session"})
                     hidden[key] = match[0].get("updated") or 0
                 save_hidden()
-        self._send(200, {"ok": True})
+        self._send(200, {"ok": True, "reporter": reporter_sha()} if path == "/api/report" else {"ok": True})
 
 
 def main():
