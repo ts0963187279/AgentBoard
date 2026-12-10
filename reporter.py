@@ -631,13 +631,13 @@ def parse_gemini_cli(path):
 
 
 def antigravity_run_status(home):
-    """{conversation id: (status, killed)} as the app itself records it. This is what its own
+    """{conversation id: (status, killed, not_fully_idle)} as the app itself records it. This is what its own
     list shows as running or not, and it changes without the transcript being written."""
     try:
         con = sqlite_ro(os.path.join(home, "conversation_summaries.db"))
         try:
-            return {r[0]: (r[1] or "", bool(r[2])) for r in
-                    con.execute("select conversation_id, status, killed from conversation_summaries")}
+            return {r[0]: (r[1] or "", bool(r[2]), bool(r[3])) for r in con.execute(
+                "select conversation_id, status, killed, not_fully_idle from conversation_summaries")}
         finally:
             con.close()
     except (sqlite3.Error, OSError):
@@ -661,9 +661,15 @@ def scan_gemini(cutoff):
                     for k, v in antigravity_run_status(os.path.join(base, other)).items():
                         if v[0] or k not in status:
                             status[k] = v
-            run, killed = status.get(sid, ("", False))
+            run, killed, busy = status.get(sid, ("", False, False))
             run = run.replace("CASCADE_RUN_STATUS_", "")
-            if run == "IDLE":
+            # what the decision was made from, so a wrong state can be traced from the hub
+            s["raw"] = "db=%s killed=%d not_fully_idle=%d transcript=%s" % (
+                run or ("(empty)" if sid in status else "(no row)"), killed, busy, s.get("state"))
+            if run == "IDLE" and busy and not killed:
+                # the turn is over but something it started (a terminal command) is still going
+                s["state"], s["detail"] = "working", "背景指令執行中"
+            elif run == "IDLE":
                 # the transcript's last line can still say RUNNING after the run has ended
                 if killed:
                     s["state"] = "interrupted"
